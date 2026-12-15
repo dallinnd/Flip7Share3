@@ -19,11 +19,38 @@ let gameCode = null;
 let activeGames = JSON.parse(localStorage.getItem('f7_game_list')) || [];
 let usedCards = [], bonuses = [], mult = 1, busted = false, currentGrandTotal = 0;
 let targetPlayerCount = 4, hasCelebrated = false;
+let latestGame = null, lastRound = null, lastGameCode = null, unsubscribeGame = null;
 
 window.adjustCount = (v) => {
     targetPlayerCount = Math.max(1, Math.min(20, targetPlayerCount + v));
     const display = document.getElementById('playerCountDisplay');
     if (display) display.innerText = targetPlayerCount;
+};
+
+window.openSettings = () => { if (latestGame && latestGame.host === myName) document.getElementById('settings-overlay').style.display = 'flex'; };
+window.closeSettings = () => document.getElementById('settings-overlay').style.display = 'none';
+window.adjustGameCount = async (delta) => {
+    if (!gameCode || !latestGame || latestGame.host !== myName) return;
+    const count = Math.max(1, Math.min(20, (latestGame.targetCount || 4) + delta));
+    await update(ref(db, `games/${gameCode}`), { targetCount: count });
+};
+window.previousRound = async () => {
+    if (!latestGame || latestGame.host !== myName || latestGame.roundNum <= 1) return;
+    if (!confirm('Return everyone to the previous round? Current round entries will be cleared.')) return;
+    const snap = await get(ref(db, `games/${gameCode}`));
+    const game = snap.val();
+    if (!game || game.host !== myName || game.roundNum <= 1) return;
+    const previous = game.roundNum - 1;
+    const changes = { [`games/${gameCode}/roundNum`]: previous };
+    for (const [key, player] of Object.entries(game.players || {})) {
+        const history = (player.history || [0]).slice(0, previous + 1);
+        changes[`games/${gameCode}/players/${key}/history`] = history;
+        changes[`games/${gameCode}/players/${key}/submitted`] = false;
+        changes[`games/${gameCode}/players/${key}/liveScore`] = 0;
+        changes[`games/${gameCode}/players/${key}/isBusted`] = false;
+    }
+    await update(ref(db), changes);
+    window.closeSettings();
 };
 
 window.deleteGame = (code) => {
@@ -71,7 +98,8 @@ window.hostGameFromUI = async () => {
     saveToGameList(newCode);
     await set(ref(db, `games/${newCode}`), { host: myName, targetCount: targetPlayerCount, status: "waiting", roundNum: 1 });
     await set(ref(db, `games/${newCode}/players/${myName}`), { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
-    onValue(ref(db, `games/${newCode}`), syncApp);
+    if (unsubscribeGame) unsubscribeGame();
+    unsubscribeGame = onValue(ref(db, `games/${newCode}`), syncApp);
 };
 
 window.openJoinPopup = () => {
@@ -102,7 +130,8 @@ async function joinGame(code) {
     const pRef = ref(db, `games/${gameCode}/players/${myName}`);
     const snap = await get(pRef);
     if (!snap.exists()) await set(pRef, { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
-    onValue(ref(db, `games/${gameCode}`), syncApp);
+    if (unsubscribeGame) unsubscribeGame();
+    unsubscribeGame = onValue(ref(db, `games/${gameCode}`), syncApp);
 }
 
 function renderGameList() {
@@ -121,7 +150,23 @@ function syncApp(snap) {
     const gameDisp = document.getElementById('roomCodeDisplay');
     if (lobbyDisp) lobbyDisp.innerText = "Game: " + gameCode;
     if (gameDisp) gameDisp.innerText = `CODE: ${gameCode} | R${data.roundNum}`;
-    const me = data.players[myName]; if(!me) return;
+    const me = data.players && data.players[myName]; if(!me) return;
+    if (lastGameCode !== gameCode || lastRound !== data.roundNum) {
+        const returning = lastGameCode === gameCode && lastRound !== null && data.roundNum < lastRound;
+        const previous = returning && me.history && me.history[data.roundNum];
+        usedCards = previous && previous.usedCards ? [...previous.usedCards] : [];
+        bonuses = previous && previous.bonuses ? [...previous.bonuses] : [];
+        mult = previous && previous.mult || 1; busted = !!(previous && previous.busted);
+        hasCelebrated = false;
+        lastRound = data.roundNum; lastGameCode = gameCode;
+    }
+    latestGame = data;
+    const isHost = data.host === myName;
+    document.getElementById('settingsBtn').style.visibility = isHost ? 'visible' : 'hidden';
+    document.getElementById('lobby-controls').style.display = isHost ? 'block' : 'none';
+    document.getElementById('settingsCount').innerText = data.targetCount || 4;
+    document.getElementById('lobbyCount').innerText = data.targetCount || 4;
+    document.getElementById('previousRoundBtn').disabled = data.roundNum <= 1;
     const playersArr = Object.values(data.players || {});
     const myHistory = me.history || [0];
     currentGrandTotal = myHistory.reduce((acc, entry, idx) => {
@@ -142,7 +187,7 @@ function syncApp(snap) {
         document.getElementById('waiting-view').style.display = me.submitted ? 'block' : 'none';
         let anyoneReachedThreshold = false;
         const rankedPlayers = playersArr.map(p => {
-            const historyScore = (p.history || []).reduce((a,b) => a + (typeof b === 'object' ? b.score : b), 0);
+            const historyScore = (p.history || []).reduce((sum, entry, index) => sum + (index < data.roundNum || (index === data.roundNum && p.submitted) ? (typeof entry === 'object' && entry !== null ? entry.score || 0 : entry || 0) : 0), 0);
             const liveScore = p.submitted ? 0 : (p.liveScore || 0);
             const total = historyScore + liveScore;
             if (total >= 200) anyoneReachedThreshold = true;
@@ -153,7 +198,7 @@ function syncApp(snap) {
             liveList.innerHTML = rankedPlayers.map(p => `<div class="live-rank-row ${p.isMe ? 'me-highlight' : ''}"><div class="live-rank-name">${p.name} ${p.submitted ? '✅' : '<span class="live-icon">⚡</span>'}</div><div class="live-rank-total">${p.isBusted ? '<span style="color:var(--danger)">BUST</span>' : p.displayTotal + ' pts'}</div></div>`).join("");
         }
         document.getElementById('leaderboard').innerHTML = rankedPlayers.map(p => `<div class="p-row ${p.isBusted ? 'busted-row' : ''} ${p.displayTotal >= 200 ? 'threshold-style' : ''}"><b>${p.name} ${p.submitted ? '✅' : '...'}</b><span>${p.isBusted ? 'BUST' : p.displayTotal + ' pts'}</span></div>`).join("");
-        const isAllSubmitted = playersArr.every(p => p.submitted);
+        const isAllSubmitted = playersArr.filter(p => p.submitted).length >= (data.targetCount || 4);
         const nextBtn = document.getElementById('nextRoundBtn');
         const finishBtn = document.getElementById('finishGameBtn');
         if (data.host === myName && isAllSubmitted) {
@@ -161,10 +206,10 @@ function syncApp(snap) {
             else { nextBtn.style.display = 'block'; finishBtn.style.display = 'none'; }
         } else { nextBtn.style.display = 'none'; finishBtn.style.display = 'none'; }
     }
-    updateUI();
+    updateUI(false);
 }
 
-function updateUI() {
+function updateUI(publish = true) {
     const hasF7 = (usedCards.length === 7);
     const banner = document.getElementById('flip7-banner');
     if(hasF7 && !hasCelebrated && !busted) {
@@ -177,7 +222,7 @@ function updateUI() {
     const liveGrandTotal = currentGrandTotal + roundScore;
     document.getElementById('round-display').innerText = busted ? "BUST" : roundScore;
     document.getElementById('grand-display').innerText = liveGrandTotal;
-    if (gameCode && myName) {
+    if (publish && gameCode && myName && latestGame && latestGame.status === "active") {
         update(ref(db, `games/${gameCode}/players/${myName}`), { liveScore: roundScore, isBusted: busted });
     }
     const grid = document.getElementById('cardGrid');
@@ -205,8 +250,9 @@ window.submitRound = async () => {
     const score = calculateCurrentScore();
     let h = (await get(ref(db, `games/${gameCode}/players/${myName}`))).val().history || [0];
     h[rNum] = { score, usedCards: [...usedCards], bonuses: [...bonuses], mult, busted };
+    usedCards = []; bonuses = []; mult = 1; busted = false;
     await update(ref(db, `games/${gameCode}/players/${myName}`), { history: h, submitted: true, liveScore: 0, isBusted: false });
-    usedCards = []; bonuses = []; mult = 1; busted = false; updateUI();
+    updateUI(false);
 };
 
 window.editScore = async () => {
