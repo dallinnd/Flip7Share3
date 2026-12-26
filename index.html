@@ -52,6 +52,11 @@
         <div class="home-spacer"></div> 
         <div class="host-card">
             <label>NEW GAME SETUP</label>
+            <label for="gameEdition" class="edition-label">GAME VERSION</label>
+            <select id="gameEdition" class="edition-select">
+                <option value="original">Original Flip 7</option>
+                <option value="revenge">With a Vengeance</option>
+            </select>
             <div class="counter-row">
                 <button class="counter-btn" onclick="window.adjustCount(-1)">−</button>
                 <div id="playerCountDisplay" class="count-display">4</div>
@@ -76,6 +81,8 @@
             <button id="settingsBtn" class="settings-icon" aria-label="Game settings" title="Game settings" style="visibility:hidden" onclick="window.openSettings()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.86 3.22-.08-.02a1.7 1.7 0 0 0-1.8.65l-.05.07h-3.72l-.03-.08a1.7 1.7 0 0 0-1.56-1.06 1.7 1.7 0 0 0-1.56 1.06l-.03.08H5.4l-.05-.07a1.7 1.7 0 0 0-1.8-.65l-.08.02-1.86-3.22.06-.06A1.7 1.7 0 0 0 2 15a1.7 1.7 0 0 0-1.5-1.14l-.08-.01v-3.7l.08-.01A1.7 1.7 0 0 0 2 9a1.7 1.7 0 0 0-.34-1.88L1.6 7.06l1.86-3.22.08.02a1.7 1.7 0 0 0 1.8-.65l.05-.07h3.72l.03.08A1.7 1.7 0 0 0 10.7 4.3a1.7 1.7 0 0 0 1.56-1.08l.03-.08H16l.05.07a1.7 1.7 0 0 0 1.8.65l.08-.02 1.86 3.22-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.5 1.14l.08.01v3.7l-.08.01A1.7 1.7 0 0 0 19.4 15Z" transform="translate(1.3 0) scale(.9 1)"/></svg></button> 
         </div>
         <div class="main-scroll-area">
+            <div id="game-edition" class="edition-badge"></div>
+            <div id="round-ended-notice" class="round-notice" style="display:none"></div>
             <div id="calc-view">
                 <div id="flip7-banner" class="banner" style="display:none;">FLIP 7 BONUS! (+15)</div>
                 
@@ -83,13 +90,23 @@
                     <button class="big-btn bust-btn bust-grid-layout" id="bust-toggle-btn" onclick="window.triggerBust()">BUST</button>
                 </div> 
 
-                <div class="mod-grid">
+                <div id="revenge-help" class="round-notice" style="display:none">Resolve action cards with your physical deck. Update your cards if they are stolen, swapped, or discarded. Tap a negative modifier again to add a second copy.</div>
+                <div id="zero-warning" class="round-notice" style="display:none">Zero scores 0 unless you Flip 7. Keep hitting on your turn unless an action forces you to stay.</div>
+                <div id="original-mods" class="mod-grid">
                     <button id="btn-m2" onclick="window.toggleMod('m2', 2)">×2</button>
                     <button id="btn-p2" onclick="window.toggleMod('p2', 2)">+2</button>
                     <button id="btn-p4" onclick="window.toggleMod('p4', 4)">+4</button>
                     <button id="btn-p6" onclick="window.toggleMod('p6', 6)">+6</button>
                     <button id="btn-p8" onclick="window.toggleMod('p8', 8)">+8</button>
                     <button id="btn-p10" onclick="window.toggleMod('p10', 10)">+10</button>
+                </div>
+                <div id="revenge-mods" class="mod-grid" style="display:none">
+                    <button id="btn-div2" onclick="window.toggleRevengeMod(0)">÷2</button>
+                    <button id="btn-n2" onclick="window.toggleRevengeMod(2)">−2</button>
+                    <button id="btn-n4" onclick="window.toggleRevengeMod(4)">−4</button>
+                    <button id="btn-n6" onclick="window.toggleRevengeMod(6)">−6</button>
+                    <button id="btn-n8" onclick="window.toggleRevengeMod(8)">−8</button>
+                    <button id="btn-n10" onclick="window.toggleRevengeMod(10)">−10</button>
                 </div>
 
                 <div style="height:12px;"></div>
@@ -119,6 +136,7 @@
                     <h2>Leaderboard</h2>
                     <button class="nav-btn-themed" onclick="window.editScore()">EDIT SCORE</button>
                 </div>
+                <p class="waiting-help">Cards changed after you stayed? Choose Edit Score, update your hand, and submit again.</p>
                 <div id="leaderboard"></div>
                 <div class="section-spacer"></div> 
                 <button id="nextRoundBtn" class="big-btn next-btn" style="background: var(--gold); color: #443300; display:none;" onclick="window.readyForNextRound()">NEXT ROUND</button>
@@ -129,6 +147,7 @@
 
     <div id="lobby-screen" class="screen" style="display:none;">
         <h2 id="roomDisplayLobby">Game: ------</h2>
+        <div id="lobby-edition" class="edition-badge"></div>
         <div id="lobby-status" class="lobby-count" style="font-size: 1.2rem; font-weight: 900; margin-bottom: 10px;">Joined: 0 / 0</div>
         <div id="lobby-controls" style="display:none"><label>PLAYERS NEEDED TO START</label><div class="counter-row lobby-counter"><button class="counter-btn" aria-label="Remove one player" onclick="window.adjustGameCount(-1)">−</button><div id="lobbyCount" class="count-display">4</div><button class="counter-btn" aria-label="Add one player" onclick="window.adjustGameCount(1)">+</button></div></div>
         <div id="player-list" class="player-list"></div>

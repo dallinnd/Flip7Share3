@@ -1,9 +1,10 @@
-const CACHE_NAME = 'f7-v3';
+const CACHE_NAME = 'f7-v4-revenge';
 const ASSETS = [
     './',
     './index.html',
     './style.css',
     './app.js',
+    './scoring.mjs',
     './manifest.json',
     './icon-192.webp',
     './icon-512.webp'

@@ -319,3 +319,10 @@ button:active {
 #lobby-controls label { font-size: .75rem; font-weight: 900; letter-spacing: .06em; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 .nav-btn-themed { color: white; }
+
+.edition-label { align-self: flex-start; margin-top: 16px; margin-bottom: 6px; font-size: .75rem; font-weight: 900; letter-spacing: .06em; }
+.edition-select { width: 100%; border: 1px solid rgba(255,255,255,.5); border-radius: 14px; background: white; color: #075b58; font: 800 1rem inherit; font-family: inherit; font-size: 1rem; padding: 12px; margin-bottom: 18px; }
+.edition-badge { text-align: center; font-size: .8rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; opacity: .9; margin-bottom: 12px; }
+.round-notice, .waiting-help { margin: 0 0 12px; padding: 11px 13px; border-radius: 12px; background: rgba(0,0,0,.2); font-size: .84rem; line-height: 1.4; }
+#zero-warning { background: rgba(115, 52, 0, .48); }
+.card-grid button.special-number { font-size: .94rem; line-height: 1.2; padding: 8px 4px; }

@@ -1,3 +1,4 @@
+import { scoreHand } from "./scoring.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import { getDatabase, ref, set, onValue, update, get } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
 
@@ -17,9 +18,26 @@ const db = getDatabase(app);
 let myName = localStorage.getItem('f7_name') || "";
 let gameCode = null;
 let activeGames = JSON.parse(localStorage.getItem('f7_game_list')) || [];
-let usedCards = [], bonuses = [], mult = 1, busted = false, currentGrandTotal = 0;
+let usedCards = [], bonuses = [], mult = 1, busted = false, lucky13 = false, unlucky7 = false, divide2 = false, currentGrandTotal = 0;
 let targetPlayerCount = 4, hasCelebrated = false;
-let latestGame = null, lastRound = null, lastGameCode = null, unsubscribeGame = null;
+let latestGame = null, lastRound = null, lastGameCode = null, lastGameRevision = null, unsubscribeGame = null;
+let writeQueue = Promise.resolve();
+const edition = () => latestGame?.edition === 'revenge' ? 'revenge' : 'original';
+const currentHand = () => ({ usedCards: [...usedCards], bonuses: [...bonuses], mult, busted, lucky13, unlucky7, divide2 });
+function restoreHand(hand = {}) {
+    usedCards = Array.isArray(hand.usedCards) ? [...hand.usedCards] : [];
+    bonuses = Array.isArray(hand.bonuses) ? [...hand.bonuses] : [];
+    mult = hand.mult === 2 ? 2 : 1;
+    busted = !!hand.busted; lucky13 = !!hand.lucky13; unlucky7 = !!hand.unlucky7; divide2 = !!hand.divide2;
+}
+function queuePlayerUpdate(path, payload) {
+    writeQueue = writeQueue.catch(() => {}).then(() => update(ref(db, path), payload)).catch(error => {
+        console.error(error);
+        alert('Could not sync your score. Check your connection and try again.');
+        throw error;
+    });
+    return writeQueue;
+}
 
 window.adjustCount = (v) => {
     targetPlayerCount = Math.max(1, Math.min(20, targetPlayerCount + v));
@@ -46,8 +64,10 @@ window.previousRound = async () => {
         const history = (player.history || [0]).slice(0, previous + 1);
         changes[`games/${gameCode}/players/${key}/history`] = history;
         changes[`games/${gameCode}/players/${key}/submitted`] = false;
-        changes[`games/${gameCode}/players/${key}/liveScore`] = 0;
-        changes[`games/${gameCode}/players/${key}/isBusted`] = false;
+        const oldHand = player.history && player.history[previous];
+        changes[`games/${gameCode}/players/${key}/liveScore`] = oldHand && typeof oldHand === 'object' ? scoreHand(oldHand, game.edition) : (Number(oldHand) || 0);
+        changes[`games/${gameCode}/players/${key}/isBusted`] = !!oldHand?.busted;
+        changes[`games/${gameCode}/players/${key}/liveHand`] = oldHand && typeof oldHand === 'object' ? { ...oldHand, round: previous } : null;
     }
     await update(ref(db), changes);
     window.closeSettings();
@@ -81,12 +101,14 @@ window.rematch = async () => {
     const players = snap.val().players;
     const updates = {};
     updates[`games/${gameCode}/roundNum`] = 1;
+    updates[`games/${gameCode}/gameRevision`] = (snap.val().gameRevision || 0) + 1;
     updates[`games/${gameCode}/status`] = "active";
     for (let p in players) {
         updates[`games/${gameCode}/players/${p}/history`] = [0];
         updates[`games/${gameCode}/players/${p}/submitted`] = false;
         updates[`games/${gameCode}/players/${p}/liveScore`] = 0;
         updates[`games/${gameCode}/players/${p}/isBusted`] = false;
+        updates[`games/${gameCode}/players/${p}/liveHand`] = null;
     }
     await update(ref(db), updates);
     document.getElementById('end-game-overlay').style.display = 'none';
@@ -96,7 +118,7 @@ window.hostGameFromUI = async () => {
     if(!myName || myName.trim() === "") return alert("Please enter your name first!");
     const newCode = Math.floor(100000 + Math.random() * 900000).toString();
     saveToGameList(newCode);
-    await set(ref(db, `games/${newCode}`), { host: myName, targetCount: targetPlayerCount, status: "waiting", roundNum: 1 });
+    await set(ref(db, `games/${newCode}`), { host: myName, targetCount: targetPlayerCount, edition: document.getElementById("gameEdition").value === "revenge" ? "revenge" : "original", status: "waiting", roundNum: 1 });
     await set(ref(db, `games/${newCode}/players/${myName}`), { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
     if (unsubscribeGame) unsubscribeGame();
     unsubscribeGame = onValue(ref(db, `games/${newCode}`), syncApp);
@@ -109,11 +131,7 @@ window.openJoinPopup = () => {
 };
 
 function calculateCurrentScore() {
-    if (busted) return 0;
-    const sum = usedCards.reduce((a, b) => a + b, 0);
-    const totalB = bonuses.reduce((a, b) => a + b, 0);
-    const f7Bonus = (usedCards.length === 7) ? 15 : 0;
-    return (sum * mult) + totalB + f7Bonus;
+    return scoreHand(currentHand(), edition());
 }
 
 function saveToGameList(code) {
@@ -151,16 +169,22 @@ function syncApp(snap) {
     if (lobbyDisp) lobbyDisp.innerText = "Game: " + gameCode;
     if (gameDisp) gameDisp.innerText = `CODE: ${gameCode} | R${data.roundNum}`;
     const me = data.players && data.players[myName]; if(!me) return;
-    if (lastGameCode !== gameCode || lastRound !== data.roundNum) {
-        const returning = lastGameCode === gameCode && lastRound !== null && data.roundNum < lastRound;
-        const previous = returning && me.history && me.history[data.roundNum];
-        usedCards = previous && previous.usedCards ? [...previous.usedCards] : [];
-        bonuses = previous && previous.bonuses ? [...previous.bonuses] : [];
-        mult = previous && previous.mult || 1; busted = !!(previous && previous.busted);
+    const changedGameOrRound = lastGameCode !== gameCode || lastRound !== data.roundNum || lastGameRevision !== (data.gameRevision || 0);
+    if (changedGameOrRound) {
+        const savedHand = me.liveHand && me.liveHand.round === data.roundNum ? me.liveHand : null;
+        const submittedHand = me.submitted && me.history && me.history[data.roundNum];
+        restoreHand(savedHand || (typeof submittedHand === 'object' ? submittedHand : {}));
         hasCelebrated = false;
-        lastRound = data.roundNum; lastGameCode = gameCode;
+        lastRound = data.roundNum; lastGameCode = gameCode; lastGameRevision = data.gameRevision || 0;
     }
     latestGame = data;
+    const editionText = edition() === 'revenge' ? 'With a Vengeance' : 'Original Flip 7';
+    document.getElementById('game-edition').textContent = editionText;
+    document.getElementById('lobby-edition').textContent = editionText;
+    document.getElementById('original-mods').style.display = edition() === 'original' ? 'grid' : 'none';
+    document.getElementById('revenge-mods').style.display = edition() === 'revenge' ? 'grid' : 'none';
+    document.getElementById('revenge-help').style.display = edition() === 'revenge' ? 'block' : 'none';
+    renderCardGrid();
     const isHost = data.host === myName;
     document.getElementById('settingsBtn').style.visibility = isHost ? 'visible' : 'hidden';
     document.getElementById('lobby-controls').style.display = isHost ? 'block' : 'none';
@@ -168,6 +192,13 @@ function syncApp(snap) {
     document.getElementById('lobbyCount').innerText = data.targetCount || 4;
     document.getElementById('previousRoundBtn').disabled = data.roundNum <= 1;
     const playersArr = Object.values(data.players || {});
+    const flipPlayer = playersArr.find(p => {
+        const hand = p.submitted ? p.history?.[data.roundNum] : p.liveHand;
+        return hand && typeof hand === 'object' && (p.submitted || hand.round === data.roundNum) && !hand.busted && ((hand.usedCards?.length || 0) + (edition() === 'revenge' && hand.lucky13 ? 1 : 0) === 7);
+    });
+    const notice = document.getElementById('round-ended-notice');
+    notice.style.display = flipPlayer ? 'block' : 'none';
+    notice.textContent = flipPlayer ? `${flipPlayer.name} has Flip 7! The round is over. Resolve and submit final scores.` : '';
     const myHistory = me.history || [0];
     currentGrandTotal = myHistory.reduce((acc, entry, idx) => {
         if (idx > 0 && idx < data.roundNum) {
@@ -210,68 +241,80 @@ function syncApp(snap) {
 }
 
 function updateUI(publish = true) {
-    const hasF7 = (usedCards.length === 7);
+    const hasF7 = (usedCards.length + (edition() === "revenge" && lucky13 ? 1 : 0) === 7);
     const banner = document.getElementById('flip7-banner');
     if(hasF7 && !hasCelebrated && !busted) {
         document.getElementById('celebration-overlay').style.display = 'flex';
         hasCelebrated = true;
     }
     if(!hasF7) hasCelebrated = false;
-    if(banner) banner.style.display = hasF7 ? 'block' : 'none';
+    if(banner) banner.style.display = hasF7 && !busted ? 'block' : 'none';
+    document.getElementById('zero-warning').style.display = edition() === 'revenge' && usedCards.includes(0) && !busted ? 'block' : 'none';
     const roundScore = calculateCurrentScore();
     const liveGrandTotal = currentGrandTotal + roundScore;
     document.getElementById('round-display').innerText = busted ? "BUST" : roundScore;
     document.getElementById('grand-display').innerText = liveGrandTotal;
     if (publish && gameCode && myName && latestGame && latestGame.status === "active") {
-        update(ref(db, `games/${gameCode}/players/${myName}`), { liveScore: roundScore, isBusted: busted });
+        queuePlayerUpdate(`games/${gameCode}/players/${myName}`, { liveScore: roundScore, isBusted: busted, liveHand: { ...currentHand(), round: latestGame.roundNum } }).catch(() => {});
     }
-    const grid = document.getElementById('cardGrid');
-    if(grid) {
-        // cardGrid children includes our Bust button now
-        Array.from(grid.children).forEach((btn) => {
-            const val = parseInt(btn.innerText);
-            if (!isNaN(val)) {
-                if (usedCards.includes(val)) btn.classList.add('card-active-style');
-                else btn.classList.remove('card-active-style');
-            }
-        });
-    }
+    document.querySelectorAll('#cardGrid button[data-card]').forEach(btn => {
+        const card = btn.dataset.card;
+        const active = card === 'lucky13' ? lucky13 : card === 'unlucky7' ? unlucky7 : usedCards.includes(Number(card)) && !(card === '7' && unlucky7);
+        btn.classList.toggle('card-active-style', active);
+        btn.setAttribute('aria-pressed', String(active));
+    });
     document.getElementById('bust-toggle-btn').className = busted ? "big-btn bust-btn bust-grid-layout bust-active" : "big-btn bust-btn bust-grid-layout";
     document.getElementById('btn-m2').className = (mult === 2) ? "mod-btn-active" : "";
+    const div = document.getElementById('btn-div2');
+    div.className = divide2 ? 'mod-btn-active' : '';
     [2,4,6,8,10].forEach(v => {
+        const n = document.getElementById('btn-n' + v);
+        const count = bonuses.filter(b => b === v).length;
+        n.className = count && edition() === 'revenge' ? 'mod-btn-active' : '';
+        n.textContent = '−' + v + (count && edition() === 'revenge' ? ` ×${count}` : '');
+        n.setAttribute('aria-label', `Minus ${v}, ${count} selected`);
         const b = document.getElementById('btn-p' + v);
         if(b) b.className = bonuses.includes(v) ? "mod-btn-active" : "";
     });
 }
 
 window.submitRound = async () => {
-    const snap = await get(ref(db, `games/${gameCode}`));
-    const rNum = snap.val().roundNum;
-    const score = calculateCurrentScore();
-    let h = (await get(ref(db, `games/${gameCode}/players/${myName}`))).val().history || [0];
-    h[rNum] = { score, usedCards: [...usedCards], bonuses: [...bonuses], mult, busted };
-    usedCards = []; bonuses = []; mult = 1; busted = false;
-    await update(ref(db, `games/${gameCode}/players/${myName}`), { history: h, submitted: true, liveScore: 0, isBusted: false });
-    updateUI(false);
+    if (!gameCode || !latestGame || latestGame.status !== 'active') return;
+    const expectedRound = latestGame.roundNum;
+    const hand = currentHand();
+    try {
+        await writeQueue;
+        const snap = await get(ref(db, `games/${gameCode}`));
+        const game = snap.val();
+        if (!game || game.roundNum !== expectedRound) return alert('The round changed. Please check your score.');
+        let h = game.players[myName].history || [0];
+        h[expectedRound] = { ...hand, score: scoreHand(hand, game.edition === 'revenge' ? 'revenge' : 'original') };
+        await queuePlayerUpdate(`games/${gameCode}/players/${myName}`, { history: h, submitted: true, liveScore: 0, isBusted: hand.busted, liveHand: { ...hand, round: expectedRound } });
+    } catch (error) { console.error(error); }
 };
 
 window.editScore = async () => {
     const snap = await get(ref(db, `games/${gameCode}`));
-    const rNum = snap.val().roundNum;
-    const me = snap.val().players[myName];
-    if (me.history && me.history[rNum]) {
-        const prev = me.history[rNum];
-        usedCards = [...(prev.usedCards || [])]; bonuses = [...(prev.bonuses || [])];
-        mult = prev.mult || 1; busted = prev.busted || false;
-    }
-    await update(ref(db, `games/${gameCode}/players/${myName}`), { submitted: false });
-    updateUI();
+    const game = snap.val();
+    const me = game.players[myName];
+    const prev = me.history && me.history[game.roundNum];
+    restoreHand(prev && typeof prev === 'object' ? prev : {});
+    const score = calculateCurrentScore();
+    await queuePlayerUpdate(`games/${gameCode}/players/${myName}`, { submitted: false, liveScore: score, isBusted: busted, liveHand: { ...currentHand(), round: game.roundNum } });
+    updateUI(false);
 };
 
 window.readyForNextRound = async () => {
     const snap = await get(ref(db, `games/${gameCode}`));
-    const up = { [`games/${gameCode}/roundNum`]: snap.val().roundNum + 1 };
-    for (let p in snap.val().players) up[`games/${gameCode}/players/${p}/submitted`] = false;
+    const game = snap.val();
+    if (!game || game.host !== myName || Object.values(game.players || {}).filter(p => p.submitted).length < (game.targetCount || 4)) return;
+    const up = { [`games/${gameCode}/roundNum`]: game.roundNum + 1 };
+    for (let p in game.players) {
+        up[`games/${gameCode}/players/${p}/submitted`] = false;
+        up[`games/${gameCode}/players/${p}/liveScore`] = 0;
+        up[`games/${gameCode}/players/${p}/isBusted`] = false;
+        up[`games/${gameCode}/players/${p}/liveHand`] = null;
+    }
     await update(ref(db), up);
 };
 
@@ -281,17 +324,68 @@ window.showScreen = (id) => {
     if (target) target.style.display = 'flex';
 };
 
-window.triggerBust = () => { 
-    busted = !busted; 
-    if(busted) { usedCards = []; bonuses = []; mult = 1; } 
-    updateUI(); 
+window.triggerBust = () => {
+    busted = !busted;
+    // Keep the cards so an accidental bust can be undone and corrected.
+    updateUI();
 };
 
-window.toggleMod = (id, val) => { 
-    if(id === 'm2') mult = (mult === 2) ? 1 : 2; 
-    else bonuses.includes(val) ? bonuses = bonuses.filter(b=>b!==val) : bonuses.push(val); 
-    updateUI(); 
+window.toggleMod = (id, val) => {
+    if (busted) busted = false;
+    if(id === 'm2') mult = (mult === 2) ? 1 : 2;
+    else bonuses.includes(val) ? bonuses = bonuses.filter(b=>b!==val) : bonuses.push(val);
+    updateUI();
 };
+
+window.toggleRevengeMod = (val) => {
+    if (busted) busted = false;
+    if (!val) divide2 = !divide2;
+    else {
+        const count = bonuses.filter(b => b === val).length;
+        if (count >= 2) bonuses = bonuses.filter(b => b !== val);
+        else bonuses.push(val);
+    }
+    updateUI();
+};
+
+function toggleCard(card) {
+    if (busted) busted = false;
+    if (card === 'unlucky7') {
+        if (unlucky7) { unlucky7 = false; usedCards = usedCards.filter(v => v !== 7); }
+        else {
+            if ((usedCards.length || bonuses.length || lucky13 || divide2) && !confirm('Unlucky 7 discards your other number and modifier cards. Clear them now?')) return;
+            usedCards = [7]; bonuses = []; lucky13 = false; divide2 = false; mult = 1; unlucky7 = true;
+        }
+    } else if (card === 'lucky13') {
+        if (lucky13) lucky13 = false;
+        else if (usedCards.length < 7) lucky13 = true;
+    } else {
+        const n = Number(card);
+        if (n === 7 && unlucky7) return alert('Unlucky 7 is already in your hand. Use BUST if you received another 7.');
+        if (usedCards.includes(n)) usedCards = usedCards.filter(v => v !== n);
+        else if (usedCards.length + (lucky13 ? 1 : 0) < 7) usedCards.push(n);
+    }
+    updateUI();
+}
+
+function renderCardGrid() {
+    const grid = document.getElementById('cardGrid');
+    const mode = edition();
+    if (!grid || grid.dataset.edition === mode) return;
+    grid.dataset.edition = mode;
+    const bustBtn = document.getElementById('bust-toggle-btn');
+    grid.replaceChildren();
+    const add = (value, text, special = false) => {
+        const btn = document.createElement('button'); btn.type = 'button';
+        btn.dataset.card = String(value); btn.textContent = text;
+        if (special) btn.className = 'special-number';
+        btn.onclick = () => toggleCard(value);
+        grid.appendChild(btn);
+    };
+    for (let i = 0; i <= (mode === 'revenge' ? 13 : 12); i++) add(i, String(i));
+    if (mode === 'revenge') { add('unlucky7', 'UNLUCKY 7', true); add('lucky13', 'LUCKY 13', true); }
+    grid.appendChild(bustBtn);
+}
 
 window.leaveGame = () => { if(confirm("Exit to home page?")) location.reload(); };
 window.closeCelebration = () => document.getElementById('celebration-overlay').style.display = 'none';
@@ -303,24 +397,5 @@ document.addEventListener('DOMContentLoaded', () => {
         nInput.oninput = () => { myName = nInput.value; localStorage.setItem('f7_name', myName); }; 
     }
     renderGameList();
-    const grid = document.getElementById('cardGrid');
-    const bustBtn = document.getElementById('bust-toggle-btn');
-    if(grid) {
-        grid.innerHTML = "";
-        for(let i=0; i<=12; i++){
-            let btn = document.createElement('button'); 
-            btn.innerText = i;
-            btn.onclick = () => { 
-                if (busted) { busted = false; usedCards = [i]; } 
-                else { 
-                    if(usedCards.includes(i)) usedCards = usedCards.filter(v=>v!==i); 
-                    else if(usedCards.length < 7) usedCards.push(i); 
-                }
-                updateUI(); 
-            };
-            grid.appendChild(btn);
-        }
-        // Move existing BUST button to the end of the grid
-        if(bustBtn) grid.appendChild(bustBtn);
-    }
+    renderCardGrid();
 });
