@@ -11,12 +11,16 @@ function makeClient(game) {
     appendChild(child) { this.children.push(child); return child; }
     replaceChildren() { this.children = []; }
     setAttribute(key, value) { this.attrs[key] = value; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
   }
   const el = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
+  let selectedEdition = 'original';
   const document = {
     getElementById: el,
     createElement: () => new Element(),
     querySelectorAll: selector => selector === '#cardGrid button[data-card]' ? el('cardGrid').children.filter(x => x.dataset.card) : [],
+    querySelector: selector => selector === 'input[name="gameEdition"]:checked' ? { value: selectedEdition } : null,
     addEventListener: (_event, cb) => cb()
   };
   const localStorage = { getItem: key => key === 'f7_name' ? 'Host' : null, setItem() {} };
@@ -29,9 +33,24 @@ function makeClient(game) {
   const source = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
   vm.runInContext(source, context);
   function sync() { context.snap = { key: '123456', val: () => structuredClone(state.games['123456']) }; vm.runInContext('syncApp(snap)', context); }
-  return { context, sync, el, state: () => state, flush: () => vm.runInContext('writeQueue', context), run: script => vm.runInContext(script, context) };
+  return { context, sync, el, state: () => state, selectEdition: value => { selectedEdition = value; }, flush: () => vm.runInContext('writeQueue', context), run: script => vm.runInContext(script, context) };
 }
 function game() { return { games: { '123456': { host: 'Host', edition: 'revenge', status: 'active', targetCount: 1, roundNum: 1, players: { Host: { name: 'Host', history: [0], submitted: false, liveScore: 0, isBusted: false } } } } }; }
+
+test('host chooses the edition in the popup before the game is created', async () => {
+  for (const edition of ['original', 'revenge']) {
+    const client = makeClient({ games: {} });
+    client.context.window.hostGameFromUI();
+    assert.equal(client.el('edition-dialog').open, true);
+    assert.equal(Object.keys(client.state().games).length, 0);
+    client.selectEdition(edition);
+    await client.context.window.startSelectedGame();
+    const created = Object.values(client.state().games)[0];
+    assert.equal(created.edition, edition);
+    assert.equal(created.players.Host.name, 'Host');
+    assert.equal(client.el('edition-dialog').open, false);
+  }
+});
 
 test('Revenge hand syncs, restores after refresh, submits, edits and advances', async () => {
   const client = makeClient(game()); client.sync();

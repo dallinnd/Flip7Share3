@@ -114,14 +114,41 @@ window.rematch = async () => {
     document.getElementById('end-game-overlay').style.display = 'none';
 };
 
-window.hostGameFromUI = async () => {
+window.hostGameFromUI = () => {
     if(!myName || myName.trim() === "") return alert("Please enter your name first!");
+    document.getElementById('edition-error').hidden = true;
+    document.getElementById('edition-dialog').showModal();
+};
+
+window.closeEditionDialog = () => document.getElementById('edition-dialog').close();
+
+window.startSelectedGame = async () => {
+    if (!myName || myName.trim() === "") return alert("Please enter your name first!");
+    const button = document.getElementById('confirm-edition');
+    if (button.disabled) return;
+    const gameEdition = document.querySelector('input[name="gameEdition"]:checked')?.value === 'revenge' ? 'revenge' : 'original';
     const newCode = Math.floor(100000 + Math.random() * 900000).toString();
-    saveToGameList(newCode);
-    await set(ref(db, `games/${newCode}`), { host: myName, targetCount: targetPlayerCount, edition: document.getElementById("gameEdition").value === "revenge" ? "revenge" : "original", status: "waiting", roundNum: 1 });
-    await set(ref(db, `games/${newCode}/players/${myName}`), { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
-    if (unsubscribeGame) unsubscribeGame();
-    unsubscribeGame = onValue(ref(db, `games/${newCode}`), syncApp);
+    const errorMessage = document.getElementById('edition-error');
+    errorMessage.hidden = true;
+    button.disabled = true;
+    button.textContent = 'CREATING GAME…';
+    try {
+        await set(ref(db, `games/${newCode}`), {
+            host: myName, targetCount: targetPlayerCount, edition: gameEdition, status: "waiting", roundNum: 1
+        });
+        await set(ref(db, `games/${newCode}/players/${myName}`), { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
+        saveToGameList(newCode);
+        window.closeEditionDialog();
+        if (unsubscribeGame) unsubscribeGame();
+        unsubscribeGame = onValue(ref(db, `games/${newCode}`), syncApp);
+    } catch (error) {
+        console.error(error);
+        errorMessage.textContent = 'Could not create the game. Check your connection and try again.';
+        errorMessage.hidden = false;
+    } finally {
+        button.disabled = false;
+        button.textContent = 'START GAME';
+    }
 };
 
 window.openJoinPopup = () => {

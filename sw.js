@@ -1,4 +1,4 @@
-const CACHE_NAME = 'f7-v4-revenge';
+const CACHE_NAME = 'f7-v5-edition-dialog';
 const ASSETS = [
     './',
     './index.html',

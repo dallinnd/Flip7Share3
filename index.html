@@ -43,6 +43,27 @@
         </div>
     </div>
 
+    <dialog id="edition-dialog" class="edition-dialog" aria-labelledby="edition-dialog-title" aria-describedby="edition-dialog-description">
+        <div class="edition-dialog-header">
+            <div><span class="edition-eyebrow">NEW GAME</span><h2 id="edition-dialog-title">Choose your game</h2></div>
+            <button type="button" class="edition-close" aria-label="Close game selection" onclick="window.closeEditionDialog()">×</button>
+        </div>
+        <p id="edition-dialog-description" class="edition-description">Pick the deck you're playing with. Everyone who joins will use the same version.</p>
+        <fieldset class="edition-options">
+            <legend class="sr-only">Game version</legend>
+            <label class="edition-option">
+                <input type="radio" name="gameEdition" value="original" checked>
+                <span class="edition-option-content"><span class="edition-icon edition-icon-original" aria-hidden="true">7</span><span class="edition-copy"><strong>Original Flip 7</strong><small>The classic push-your-luck game</small></span><span class="edition-check" aria-hidden="true">✓</span></span>
+            </label>
+            <label class="edition-option">
+                <input type="radio" name="gameEdition" value="revenge">
+                <span class="edition-option-content"><span class="edition-icon edition-icon-revenge" aria-hidden="true">13</span><span class="edition-copy"><strong>With a Vengeance</strong><small>New cards, twists, and take-that plays</small></span><span class="edition-check" aria-hidden="true">✓</span></span>
+            </label>
+        </fieldset>
+        <p id="edition-error" class="edition-error" role="alert" hidden></p>
+        <button id="confirm-edition" type="button" class="big-btn submit-btn edition-start" onclick="window.startSelectedGame()">START GAME</button>
+    </dialog>
+
     <div id="home-screen" class="screen">
         <h1>Flip 7 Sync</h1>
         <div class="input-group">
@@ -52,11 +73,6 @@
         <div class="home-spacer"></div> 
         <div class="host-card">
             <label>NEW GAME SETUP</label>
-            <label for="gameEdition" class="edition-label">GAME VERSION</label>
-            <select id="gameEdition" class="edition-select">
-                <option value="original">Original Flip 7</option>
-                <option value="revenge">With a Vengeance</option>
-            </select>
             <div class="counter-row">
                 <button class="counter-btn" onclick="window.adjustCount(-1)">−</button>
                 <div id="playerCountDisplay" class="count-display">4</div>
