@@ -37,6 +37,39 @@ function makeClient(game) {
 }
 function game() { return { games: { '123456': { host: 'Host', edition: 'revenge', status: 'active', targetCount: 1, roundNum: 1, players: { Host: { name: 'Host', history: [0], submitted: false, liveScore: 0, isBusted: false } } } } }; }
 
+test('a bust keeps grand totals visible and submission badges reflect each player', async () => {
+  const source = game();
+  const room = source.games['123456'];
+  room.roundNum = 2;
+  room.targetCount = 2;
+  room.players.Host = { name: 'Host', history: [0, { score: 64 }], submitted: false, isBusted: true, liveScore: 99, liveHand: { round: 2, busted: true } };
+  room.players.Alex = { name: 'Alex', history: [0, { score: 40 }, { score: 3 }], submitted: true, isBusted: false, liveScore: 0 };
+  const client = makeClient(source); client.sync();
+  assert.equal(client.el('round-display').innerText, 'BUST');
+  assert.equal(client.el('grand-display').innerText, 64);
+  for (const id of ['live-rankings-list', 'leaderboard']) {
+    const html = client.el(id).innerHTML;
+    assert.match(html, /Host.*Pending.*64 pts/);
+    assert.match(html, /Alex.*Submitted.*43 pts/);
+    assert.doesNotMatch(html, /BUST|✅/);
+  }
+  assert.equal(client.el('submission-status').textContent, 'Waiting for 1 more submission');
+  await client.context.window.submitRound(); client.sync();
+  assert.match(client.el('leaderboard').innerHTML, /Host.*Submitted.*64 pts/);
+  assert.equal(client.el('submission-status').textContent, 'Required scores submitted');
+});
+
+test('progress uses the host-adjusted submission requirement', () => {
+  const source = game();
+  const room = source.games['123456'];
+  room.targetCount = 1;
+  room.players.Host.submitted = true;
+  room.players.Alex = { name: 'Alex', history: [0], submitted: false, isBusted: false, liveScore: 5 };
+  const client = makeClient(source); client.sync();
+  assert.equal(client.el('submission-status').textContent, 'Required scores submitted');
+  assert.match(client.el('leaderboard').innerHTML, /Alex.*Pending.*5 pts/);
+});
+
 test('host chooses the edition in the popup before the game is created', async () => {
   for (const edition of ['original', 'revenge']) {
     const client = makeClient({ games: {} });

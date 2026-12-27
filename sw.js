@@ -1,4 +1,4 @@
-const CACHE_NAME = 'f7-v5-edition-dialog';
+const CACHE_NAME = 'f7-v6-standings';
 const ASSETS = [
     './',
     './index.html',

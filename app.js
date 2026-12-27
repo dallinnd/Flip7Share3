@@ -24,6 +24,7 @@ let latestGame = null, lastRound = null, lastGameCode = null, lastGameRevision =
 let writeQueue = Promise.resolve();
 const edition = () => latestGame?.edition === 'revenge' ? 'revenge' : 'original';
 const currentHand = () => ({ usedCards: [...usedCards], bonuses: [...bonuses], mult, busted, lucky13, unlucky7, divide2 });
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 function restoreHand(hand = {}) {
     usedCards = Array.isArray(hand.usedCards) ? [...hand.usedCards] : [];
     bonuses = Array.isArray(hand.bonuses) ? [...hand.bonuses] : [];
@@ -246,17 +247,20 @@ function syncApp(snap) {
         let anyoneReachedThreshold = false;
         const rankedPlayers = playersArr.map(p => {
             const historyScore = (p.history || []).reduce((sum, entry, index) => sum + (index < data.roundNum || (index === data.roundNum && p.submitted) ? (typeof entry === 'object' && entry !== null ? entry.score || 0 : entry || 0) : 0), 0);
-            const liveScore = p.submitted ? 0 : (p.liveScore || 0);
+            const liveScore = p.submitted || p.isBusted ? 0 : (p.liveScore || 0);
             const total = historyScore + liveScore;
             if (total >= 200) anyoneReachedThreshold = true;
             return { ...p, displayTotal: total, isMe: p.name === myName };
         }).sort((a,b) => b.displayTotal - a.displayTotal);
         const liveList = document.getElementById('live-rankings-list');
         if (liveList) {
-            liveList.innerHTML = rankedPlayers.map(p => `<div class="live-rank-row ${p.isMe ? 'me-highlight' : ''}"><div class="live-rank-name">${p.name} ${p.submitted ? '✅' : '<span class="live-icon">⚡</span>'}</div><div class="live-rank-total">${p.isBusted ? '<span style="color:var(--danger)">BUST</span>' : p.displayTotal + ' pts'}</div></div>`).join("");
+            liveList.innerHTML = rankedPlayers.map(p => `<div class="live-rank-row ${p.isMe ? 'me-highlight' : ''}"><div class="live-rank-name">${escapeHtml(p.name)} <span class="submission-badge ${p.submitted ? 'submitted' : 'pending'}">${p.submitted ? 'Submitted' : 'Pending'}</span></div><div class="live-rank-total">${p.displayTotal} pts</div></div>`).join("");
         }
-        document.getElementById('leaderboard').innerHTML = rankedPlayers.map(p => `<div class="p-row ${p.isBusted ? 'busted-row' : ''} ${p.displayTotal >= 200 ? 'threshold-style' : ''}"><b>${p.name} ${p.submitted ? '✅' : '...'}</b><span>${p.isBusted ? 'BUST' : p.displayTotal + ' pts'}</span></div>`).join("");
-        const isAllSubmitted = playersArr.filter(p => p.submitted).length >= (data.targetCount || 4);
+        document.getElementById('leaderboard').innerHTML = rankedPlayers.map(p => `<div class="p-row standings-row ${p.displayTotal >= 200 ? 'threshold-style' : ''}"><div class="standings-player"><b>${escapeHtml(p.name)}</b><span class="submission-badge ${p.submitted ? 'submitted' : 'pending'}">${p.submitted ? 'Submitted' : 'Pending'}</span></div><span class="standings-total">${p.displayTotal} pts</span></div>`).join("");
+        const submittedCount = playersArr.filter(p => p.submitted).length;
+        const remaining = Math.max(0, (data.targetCount || 4) - submittedCount);
+        document.getElementById('submission-status').textContent = remaining ? `Waiting for ${remaining} more ${remaining === 1 ? 'submission' : 'submissions'}` : 'Required scores submitted';
+        const isAllSubmitted = remaining === 0;
         const nextBtn = document.getElementById('nextRoundBtn');
         const finishBtn = document.getElementById('finishGameBtn');
         if (data.host === myName && isAllSubmitted) {

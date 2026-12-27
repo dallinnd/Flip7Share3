@@ -226,8 +226,8 @@ button:active {
 
 .live-rank-row:last-child { border-bottom: none; }
 
-.live-rank-name { font-weight: 800; font-size: 0.9rem; display: flex; align-items: center; }
-.live-rank-total { font-weight: 900; font-size: 1.1rem; color: var(--gold); }
+.live-rank-name { min-width: 0; font-weight: 800; font-size: 0.9rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.live-rank-total { flex-shrink: 0; margin-left: 10px; font-weight: 900; font-size: 1.1rem; color: var(--gold); }
 .me-highlight { color: var(--gold); }
 
 /* --- ACTION BUTTONS --- */
@@ -273,9 +273,13 @@ button:active {
 
 .leaderboard-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid var(--glass-border); }
 .p-row { display: flex; justify-content: space-between; padding: 18px; background: rgba(0,0,0,0.2); margin-bottom: 8px; border-radius: 18px; align-items: center; border: 1px solid transparent;}
-.busted-row { background: rgba(255, 68, 68, 0.15) !important; border-color: var(--danger) !important; }
-.live-icon { color: var(--gold); animation: pulse-live 1s infinite; margin-left: 5px; display: inline-block; }
-@keyframes pulse-live { 0%, 100% { opacity: 0.5; transform: scale(1); } 50% { opacity: 1; transform: scale(1.2); } }
+.standings-row { gap: 12px; }
+.standings-player { min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.standings-total { flex-shrink: 0; font-weight: 900; font-variant-numeric: tabular-nums; }
+.submission-badge { display: inline-block; border-radius: 999px; padding: 4px 8px; font-size: .66rem; font-weight: 800; letter-spacing: .02em; line-height: 1.15; white-space: nowrap; }
+.submission-badge.pending { color: #fff0ba; background: rgba(159, 99, 0, .55); border: 1px solid rgba(255, 222, 140, .55); }
+.submission-badge.submitted { color: #edf8f4; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
+.submission-progress { margin: 0 0 12px; color: #ffe5a2; font-size: .85rem; font-weight: 800; }
 
 .top-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .nav-btn-themed { background: var(--glass); border-radius: 14px; padding: 10px 16px; font-size: 0.8rem; font-weight: 800;}
