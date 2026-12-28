@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { scoreHand } from '../scoring.mjs';
 
-function makeClient(game) {
+function makeClient(game, playerName = 'Host') {
   const elements = new Map();
   class Element {
     constructor(id = '') { this.id = id; this.style = {}; this.dataset = {}; this.children = []; this.className = ''; this.value = ''; this.innerText = ''; this.textContent = ''; this.attrs = {}; this.classList = { toggle() {}, add() {}, remove() {} }; }
@@ -23,7 +23,7 @@ function makeClient(game) {
     querySelector: selector => selector === 'input[name="gameEdition"]:checked' ? { value: selectedEdition } : null,
     addEventListener: (_event, cb) => cb()
   };
-  const localStorage = { getItem: key => key === 'f7_name' ? 'Host' : null, setItem() {} };
+  const localStorage = { getItem: key => key === 'f7_name' ? playerName : null, setItem() {} };
   let state = structuredClone(game);
   const getAt = path => path.split('/').filter(Boolean).reduce((o, k) => o?.[k], state);
   const putAt = (path, value) => { const parts = path.split('/').filter(Boolean); let obj = state; for (const k of parts.slice(0, -1)) obj = obj[k] ||= {}; const key = parts.at(-1); if (value === null) delete obj[key]; else obj[key] = structuredClone(value); };
@@ -36,6 +36,77 @@ function makeClient(game) {
   return { context, sync, el, state: () => state, selectEdition: value => { selectedEdition = value; }, flush: () => vm.runInContext('writeQueue', context), run: script => vm.runInContext(script, context) };
 }
 function game() { return { games: { '123456': { host: 'Host', edition: 'revenge', status: 'active', targetCount: 1, roundNum: 1, players: { Host: { name: 'Host', history: [0], submitted: false, liveScore: 0, isBusted: false } } } } }; }
+
+test('winning score defaults to 200 and host changes are validated and shared', async () => {
+  const client = makeClient(game()); client.sync();
+  assert.equal(client.el('game-goal').textContent, 'Play to 200 points');
+  client.context.window.openSettings();
+  assert.equal(client.el('winningScoreInput').value, 200);
+  client.el('winningScoreInput').value = '150';
+  await client.context.window.saveWinningScore(); client.sync();
+  assert.equal(client.state().games['123456'].winningScore, 150);
+  assert.equal(client.el('game-goal').textContent, 'Play to 150 points');
+  client.el('winningScoreInput').value = '0';
+  await client.context.window.saveWinningScore();
+  assert.equal(client.state().games['123456'].winningScore, 150);
+  assert.match(client.el('winning-score-message').textContent, /whole number/);
+});
+
+test('host finishes at the chosen target, awards tied third, and starts a shared rematch', async () => {
+  const source = game();
+  const room = source.games['123456'];
+  room.winningScore = 150; room.targetCount = 5;
+  room.players = Object.fromEntries([['Host', 160], ['Alex', 130], ['Sam', 120], ['Jo', 120], ['Pat', 80]].map(([name, score]) => [name, {name, history: [0, {score}], submitted: true, isBusted: false}]));
+  const host = makeClient(source); host.sync();
+  assert.equal(host.el('finishGameBtn').style.display, 'block');
+  await host.context.window.showEndPrompt(); host.sync();
+  assert.equal(host.state().games['123456'].status, 'finished');
+  assert.equal(host.el('end-game-overlay').style.display, 'flex');
+  assert.equal(host.el('rematchBtn').style.display, 'flex');
+  const podium = host.el('results-podium').innerHTML;
+  assert.match(podium, /🥇.*Host.*160/);
+  assert.match(podium, /🥈.*Alex.*130/);
+  assert.match(podium, /🥉.*Sam.*120/);
+  assert.match(podium, /🥉.*Jo.*120/);
+  assert.doesNotMatch(podium, /Pat/);
+  const guest = makeClient(host.state(), 'Alex'); guest.sync();
+  assert.equal(guest.el('end-game-overlay').style.display, 'flex');
+  assert.equal(guest.el('results-podium').innerHTML, podium);
+  assert.equal(guest.el('rematchBtn').style.display, 'none');
+  await guest.context.window.rematch();
+  assert.equal(guest.state().games['123456'].status, 'finished');
+  await host.context.window.rematch(); host.sync();
+  assert.equal(host.state().games['123456'].status, 'active');
+  assert.equal(host.state().games['123456'].winningScore, 150);
+  assert.equal(host.state().games['123456'].finalStandings, undefined);
+  assert.equal(host.el('end-game-overlay').style.display, 'none');
+  const rejoinedGuest = makeClient(host.state(), 'Alex'); rejoinedGuest.sync();
+  assert.equal(rejoinedGuest.el('end-game-overlay').style.display, 'none');
+});
+
+test('unsubmitted live points cannot trigger finish or enter final standings', async () => {
+  const source = game(); const room = source.games['123456'];
+  room.targetCount = 1; room.winningScore = 100;
+  room.players.Host = {name: 'Host', history: [0, {score: 50}], submitted: true, liveScore: 0};
+  room.players.Alex = {name: 'Alex', history: [0], submitted: false, liveScore: 500};
+  const client = makeClient(source); client.sync();
+  assert.equal(client.el('finishGameBtn').style.display, 'none');
+  await client.context.window.showEndPrompt();
+  assert.equal(client.state().games['123456'].status, 'active');
+});
+
+test('finished standings omit any pending round score when the host needs fewer submissions', async () => {
+  const source = game(); const room = source.games['123456'];
+  room.roundNum = 2; room.targetCount = 1; room.winningScore = 100;
+  room.players.Host = {name: 'Host', history: [0, {score: 90}, {score: 20}], submitted: true};
+  room.players.Alex = {name: 'Alex', history: [0, {score: 30}], submitted: false, liveScore: 500};
+  const client = makeClient(source); client.sync();
+  await client.context.window.showEndPrompt(); client.sync();
+  assert.deepEqual(client.state().games['123456'].finalStandings, [{name: 'Host', score: 110}, {name: 'Alex', score: 30}]);
+  assert.match(client.el('results-podium').innerHTML, /Host.*110/);
+  assert.match(client.el('results-podium').innerHTML, /Alex.*30/);
+  assert.doesNotMatch(client.el('results-podium').innerHTML, /500|530/);
+});
 
 test('a bust keeps grand totals visible and submission badges reflect each player', async () => {
   const source = game();

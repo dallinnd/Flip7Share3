@@ -22,13 +22,14 @@
     </div>
 
     <div id="end-game-overlay" class="overlay" style="display:none;">
-        <div class="celebration-content">
-            <h1>🏆 GAME OVER</h1>
-            <p>A player has reached the 200 point limit!</p>
-            <div class="section-spacer"></div>
-            <button class="big-btn submit-btn" onclick="window.rematch()">REMATCH</button>
-            <div style="height:10px;"></div>
-            <button class="big-btn secondary-btn" onclick="window.leaveGame()">EXIT TO HOME</button>
+        <div class="celebration-content results-panel" role="dialog" aria-modal="true" aria-labelledby="results-title">
+            <span class="results-eyebrow">FINAL RESULTS</span>
+            <h1 id="results-title">Game complete!</h1>
+            <p id="results-goal">A player reached the winning score.</p>
+            <div id="results-podium" class="results-podium" aria-label="Top players"></div>
+            <button id="rematchBtn" class="big-btn submit-btn" onclick="window.rematch()">PLAY AGAIN</button>
+            <p id="waiting-rematch" class="waiting-rematch" style="display:none;">Waiting for the host to start a rematch.</p>
+            <button class="big-btn secondary-btn results-exit" onclick="window.leaveGame()">EXIT TO HOME</button>
         </div>
     </div>
 
@@ -38,6 +39,12 @@
             <p>Players needed to finish each round</p>
             <div class="counter-row settings-counter"><button class="counter-btn" aria-label="Remove one player" onclick="window.adjustGameCount(-1)">−</button><div id="settingsCount" class="count-display">4</div><button class="counter-btn" aria-label="Add one player" onclick="window.adjustGameCount(1)">+</button></div>
             <p class="settings-help">The next round becomes available when this many players have submitted. Scores remain on the leaderboard.</p>
+            <form class="winning-score-form" onsubmit="event.preventDefault(); window.saveWinningScore()">
+                <label for="winningScoreInput">Winning score</label>
+                <p class="settings-help">The game ends after a round when a player reaches this total.</p>
+                <div class="winning-score-controls"><input id="winningScoreInput" type="number" inputmode="numeric" min="1" max="9999" step="1" value="200" required><button type="submit" class="winning-score-save">SAVE</button></div>
+                <p id="winning-score-message" class="winning-score-message" aria-live="polite"></p>
+            </form>
             <button id="previousRoundBtn" class="big-btn previous-btn" onclick="window.previousRound()">RETURN TO PREVIOUS ROUND</button>
             <p class="settings-help">Everyone can correct and resubmit their cards. Current round entries will be cleared.</p>
         </div>
@@ -101,6 +108,7 @@
         </div>
         <div class="main-scroll-area">
             <div id="game-edition" class="edition-badge"></div>
+            <div id="game-goal" class="game-goal"></div>
             <div id="round-ended-notice" class="round-notice" style="display:none"></div>
             <div id="calc-view">
                 <div id="flip7-banner" class="banner" style="display:none;">FLIP 7 BONUS! (+15)</div>

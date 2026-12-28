@@ -25,6 +25,30 @@ let writeQueue = Promise.resolve();
 const edition = () => latestGame?.edition === 'revenge' ? 'revenge' : 'original';
 const currentHand = () => ({ usedCards: [...usedCards], bonuses: [...bonuses], mult, busted, lucky13, unlucky7, divide2 });
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+const winningScore = game => Number.isInteger(game?.winningScore) && game.winningScore >= 1 && game.winningScore <= 9999 ? game.winningScore : 200;
+function submittedTotal(player, roundNum) {
+    return (player.history || []).reduce((sum, entry, index) => {
+        if (index >= roundNum && !(index === roundNum && player.submitted)) return sum;
+        return sum + (typeof entry === 'object' && entry !== null ? Number(entry.score) || 0 : Number(entry) || 0);
+    }, 0);
+}
+function finalScores(game) {
+    return Object.values(game.players || {}).map(player => ({ name: player.name, score: submittedTotal(player, game.roundNum) })).sort((a, b) => b.score - a.score);
+}
+function renderResults(game, isHost) {
+    const scores = Array.isArray(game.finalStandings) ? game.finalStandings : finalScores(game);
+    const medals = ['🥇', '🥈', '🥉'];
+    const podium = scores.map((player, index) => {
+        const place = scores.findIndex(other => other.score === player.score) + 1;
+        if (place > 3) return '';
+        const label = ['First', 'Second', 'Third'][place - 1];
+        return `<div class="result-row place-${place}"><span class="result-medal" role="img" aria-label="${label} place">${medals[place - 1]}</span><div class="result-player"><span class="result-place">${label} place</span><strong>${escapeHtml(player.name)}</strong></div><span class="result-score">${player.score}<small> pts</small></span></div>`;
+    }).join('');
+    document.getElementById('results-podium').innerHTML = podium;
+    document.getElementById('results-goal').textContent = `Played to ${winningScore(game)} points`;
+    document.getElementById('rematchBtn').style.display = isHost ? 'flex' : 'none';
+    document.getElementById('waiting-rematch').style.display = isHost ? 'none' : 'block';
+}
 function restoreHand(hand = {}) {
     usedCards = Array.isArray(hand.usedCards) ? [...hand.usedCards] : [];
     bonuses = Array.isArray(hand.bonuses) ? [...hand.bonuses] : [];
@@ -46,8 +70,30 @@ window.adjustCount = (v) => {
     if (display) display.innerText = targetPlayerCount;
 };
 
-window.openSettings = () => { if (latestGame && latestGame.host === myName) document.getElementById('settings-overlay').style.display = 'flex'; };
+window.openSettings = () => {
+    if (!latestGame || latestGame.host !== myName) return;
+    document.getElementById('winningScoreInput').value = winningScore(latestGame);
+    document.getElementById('winning-score-message').textContent = '';
+    document.getElementById('settings-overlay').style.display = 'flex';
+};
 window.closeSettings = () => document.getElementById('settings-overlay').style.display = 'none';
+window.saveWinningScore = async () => {
+    if (!gameCode || !latestGame || latestGame.host !== myName || latestGame.status !== 'active') return;
+    const input = document.getElementById('winningScoreInput');
+    const message = document.getElementById('winning-score-message');
+    const value = Number(input.value);
+    if (!Number.isInteger(value) || value < 1 || value > 9999) {
+        message.textContent = 'Enter a whole number from 1 to 9,999.';
+        return;
+    }
+    try {
+        await update(ref(db, `games/${gameCode}`), { winningScore: value });
+        message.textContent = `Playing to ${value} points.`;
+    } catch (error) {
+        console.error(error);
+        message.textContent = 'Could not save the winning score. Please try again.';
+    }
+};
 window.adjustGameCount = async (delta) => {
     if (!gameCode || !latestGame || latestGame.host !== myName) return;
     const count = Math.max(1, Math.min(20, (latestGame.targetCount || 4) + delta));
@@ -58,7 +104,7 @@ window.previousRound = async () => {
     if (!confirm('Return everyone to the previous round? Current round entries will be cleared.')) return;
     const snap = await get(ref(db, `games/${gameCode}`));
     const game = snap.val();
-    if (!game || game.host !== myName || game.roundNum <= 1) return;
+    if (!game || game.host !== myName || game.status !== 'active' || game.roundNum <= 1) return;
     const previous = game.roundNum - 1;
     const changes = { [`games/${gameCode}/roundNum`]: previous };
     for (const [key, player] of Object.entries(game.players || {})) {
@@ -92,18 +138,32 @@ window.deleteAllGames = () => {
 
 window.resumeSpecificGame = (code) => joinGame(code);
 
-window.showEndPrompt = () => {
-    document.getElementById('end-game-overlay').style.display = 'flex';
+window.showEndPrompt = async () => {
+    if (!gameCode || !latestGame || latestGame.host !== myName || latestGame.status !== 'active') return;
+    try {
+        const game = (await get(ref(db, `games/${gameCode}`))).val();
+        if (!game || game.status !== 'active' || game.host !== myName) return;
+        if (Object.values(game.players || {}).filter(p => p.submitted).length < (game.targetCount || 4)) return;
+        const finalStandings = finalScores(game);
+        if (!finalStandings.some(player => player.score >= winningScore(game))) return;
+        await update(ref(db, `games/${gameCode}`), { status: 'finished', finalStandings });
+    } catch (error) {
+        console.error(error);
+        alert('Could not finish the game. Please check your connection and try again.');
+    }
 };
 
 window.rematch = async () => {
     if (!gameCode) return;
     const snap = await get(ref(db, `games/${gameCode}`));
-    const players = snap.val().players;
+    const game = snap.val();
+    if (!game || game.host !== myName || game.status !== 'finished') return;
+    const players = game.players || {};
     const updates = {};
     updates[`games/${gameCode}/roundNum`] = 1;
-    updates[`games/${gameCode}/gameRevision`] = (snap.val().gameRevision || 0) + 1;
+    updates[`games/${gameCode}/gameRevision`] = (game.gameRevision || 0) + 1;
     updates[`games/${gameCode}/status`] = "active";
+    updates[`games/${gameCode}/finalStandings`] = null;
     for (let p in players) {
         updates[`games/${gameCode}/players/${p}/history`] = [0];
         updates[`games/${gameCode}/players/${p}/submitted`] = false;
@@ -135,7 +195,7 @@ window.startSelectedGame = async () => {
     button.textContent = 'CREATING GAME…';
     try {
         await set(ref(db, `games/${newCode}`), {
-            host: myName, targetCount: targetPlayerCount, edition: gameEdition, status: "waiting", roundNum: 1
+            host: myName, targetCount: targetPlayerCount, edition: gameEdition, status: "waiting", roundNum: 1, winningScore: 200
         });
         await set(ref(db, `games/${newCode}/players/${myName}`), { name: myName, history: [0], submitted: false, isBusted: false, liveScore: 0 });
         saveToGameList(newCode);
@@ -208,12 +268,15 @@ function syncApp(snap) {
     latestGame = data;
     const editionText = edition() === 'revenge' ? 'With a Vengeance' : 'Original Flip 7';
     document.getElementById('game-edition').textContent = editionText;
+    document.getElementById('game-goal').textContent = `Play to ${winningScore(data)} points`;
     document.getElementById('lobby-edition').textContent = editionText;
     document.getElementById('original-mods').style.display = edition() === 'original' ? 'grid' : 'none';
     document.getElementById('revenge-mods').style.display = edition() === 'revenge' ? 'grid' : 'none';
     document.getElementById('revenge-help').style.display = edition() === 'revenge' ? 'block' : 'none';
     renderCardGrid();
     const isHost = data.host === myName;
+    const scoreInput = document.getElementById('winningScoreInput');
+    if (document.activeElement !== scoreInput) scoreInput.value = winningScore(data);
     document.getElementById('settingsBtn').style.visibility = isHost ? 'visible' : 'hidden';
     document.getElementById('lobby-controls').style.display = isHost ? 'block' : 'none';
     document.getElementById('settingsCount').innerText = data.targetCount || 4;
@@ -246,27 +309,33 @@ function syncApp(snap) {
         document.getElementById('waiting-view').style.display = me.submitted ? 'block' : 'none';
         let anyoneReachedThreshold = false;
         const rankedPlayers = playersArr.map(p => {
-            const historyScore = (p.history || []).reduce((sum, entry, index) => sum + (index < data.roundNum || (index === data.roundNum && p.submitted) ? (typeof entry === 'object' && entry !== null ? entry.score || 0 : entry || 0) : 0), 0);
-            const liveScore = p.submitted || p.isBusted ? 0 : (p.liveScore || 0);
+            const historyScore = submittedTotal(p, data.roundNum);
+            const liveScore = data.status === 'finished' || p.submitted || p.isBusted ? 0 : (p.liveScore || 0);
             const total = historyScore + liveScore;
-            if (total >= 200) anyoneReachedThreshold = true;
+            if (historyScore >= winningScore(data)) anyoneReachedThreshold = true;
             return { ...p, displayTotal: total, isMe: p.name === myName };
         }).sort((a,b) => b.displayTotal - a.displayTotal);
         const liveList = document.getElementById('live-rankings-list');
         if (liveList) {
             liveList.innerHTML = rankedPlayers.map(p => `<div class="live-rank-row ${p.isMe ? 'me-highlight' : ''}"><div class="live-rank-name">${escapeHtml(p.name)} <span class="submission-badge ${p.submitted ? 'submitted' : 'pending'}">${p.submitted ? 'Submitted' : 'Pending'}</span></div><div class="live-rank-total">${p.displayTotal} pts</div></div>`).join("");
         }
-        document.getElementById('leaderboard').innerHTML = rankedPlayers.map(p => `<div class="p-row standings-row ${p.displayTotal >= 200 ? 'threshold-style' : ''}"><div class="standings-player"><b>${escapeHtml(p.name)}</b><span class="submission-badge ${p.submitted ? 'submitted' : 'pending'}">${p.submitted ? 'Submitted' : 'Pending'}</span></div><span class="standings-total">${p.displayTotal} pts</span></div>`).join("");
+        document.getElementById('leaderboard').innerHTML = rankedPlayers.map(p => `<div class="p-row standings-row ${p.displayTotal >= winningScore(data) ? 'threshold-style' : ''}"><div class="standings-player"><b>${escapeHtml(p.name)}</b><span class="submission-badge ${p.submitted ? 'submitted' : 'pending'}">${p.submitted ? 'Submitted' : 'Pending'}</span></div><span class="standings-total">${p.displayTotal} pts</span></div>`).join("");
         const submittedCount = playersArr.filter(p => p.submitted).length;
         const remaining = Math.max(0, (data.targetCount || 4) - submittedCount);
         document.getElementById('submission-status').textContent = remaining ? `Waiting for ${remaining} more ${remaining === 1 ? 'submission' : 'submissions'}` : 'Required scores submitted';
         const isAllSubmitted = remaining === 0;
         const nextBtn = document.getElementById('nextRoundBtn');
         const finishBtn = document.getElementById('finishGameBtn');
-        if (data.host === myName && isAllSubmitted) {
+        if (data.status === 'active' && data.host === myName && isAllSubmitted) {
             if (anyoneReachedThreshold) { nextBtn.style.display = 'none'; finishBtn.style.display = 'block'; }
             else { nextBtn.style.display = 'block'; finishBtn.style.display = 'none'; }
         } else { nextBtn.style.display = 'none'; finishBtn.style.display = 'none'; }
+    }
+    const isFinished = data.status === 'finished';
+    document.getElementById('end-game-overlay').style.display = isFinished ? 'flex' : 'none';
+    if (isFinished) {
+        document.getElementById('celebration-overlay').style.display = 'none';
+        renderResults(data, isHost);
     }
     updateUI(false);
 }
@@ -274,7 +343,7 @@ function syncApp(snap) {
 function updateUI(publish = true) {
     const hasF7 = (usedCards.length + (edition() === "revenge" && lucky13 ? 1 : 0) === 7);
     const banner = document.getElementById('flip7-banner');
-    if(hasF7 && !hasCelebrated && !busted) {
+    if(hasF7 && !hasCelebrated && !busted && latestGame?.status !== 'finished') {
         document.getElementById('celebration-overlay').style.display = 'flex';
         hasCelebrated = true;
     }
@@ -317,7 +386,7 @@ window.submitRound = async () => {
         await writeQueue;
         const snap = await get(ref(db, `games/${gameCode}`));
         const game = snap.val();
-        if (!game || game.roundNum !== expectedRound) return alert('The round changed. Please check your score.');
+        if (!game || game.status !== 'active' || game.roundNum !== expectedRound) return alert('The game or round changed. Please check your score.');
         let h = game.players[myName].history || [0];
         h[expectedRound] = { ...hand, score: scoreHand(hand, game.edition === 'revenge' ? 'revenge' : 'original') };
         await queuePlayerUpdate(`games/${gameCode}/players/${myName}`, { history: h, submitted: true, liveScore: 0, isBusted: hand.busted, liveHand: { ...hand, round: expectedRound } });
@@ -327,6 +396,7 @@ window.submitRound = async () => {
 window.editScore = async () => {
     const snap = await get(ref(db, `games/${gameCode}`));
     const game = snap.val();
+    if (!game || game.status !== 'active') return;
     const me = game.players[myName];
     const prev = me.history && me.history[game.roundNum];
     restoreHand(prev && typeof prev === 'object' ? prev : {});
@@ -338,7 +408,8 @@ window.editScore = async () => {
 window.readyForNextRound = async () => {
     const snap = await get(ref(db, `games/${gameCode}`));
     const game = snap.val();
-    if (!game || game.host !== myName || Object.values(game.players || {}).filter(p => p.submitted).length < (game.targetCount || 4)) return;
+    if (!game || game.host !== myName || game.status !== 'active' || Object.values(game.players || {}).filter(p => p.submitted).length < (game.targetCount || 4)) return;
+    if (finalScores(game).some(player => player.score >= winningScore(game))) return;
     const up = { [`games/${gameCode}/roundNum`]: game.roundNum + 1 };
     for (let p in game.players) {
         up[`games/${gameCode}/players/${p}/submitted`] = false;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'f7-v7-modern-ui';
+const CACHE_NAME = 'f7-v8-winning-score-results';
 const ASSETS = [
     './',
     './index.html',

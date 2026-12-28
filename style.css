@@ -190,3 +190,29 @@ h1, h2 { letter-spacing: -.035em; }
     .card-grid button { min-height: 54px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+
+/* Winning score and final results */
+.game-goal { margin: -13px 0 18px; color: #738d81; text-align: center; font-size: .74rem; font-weight: 700; }
+.winning-score-form { margin: 18px 0; padding: 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.winning-score-form label { display: block; font-size: .9rem; font-weight: 800; }
+.winning-score-form .settings-help { margin: 5px 0 11px; }
+.winning-score-controls { display: flex; gap: 9px; }
+.winning-score-controls input { min-width: 0; width: 100%; min-height: 45px; padding: 8px 11px; border: 1px solid #d7e6dc; border-radius: 11px; color: var(--ink); background: #fff; font-size: 1rem; font-weight: 750; }
+.winning-score-save { flex: 0 0 auto; min-width: 72px; padding: 10px 15px; border-radius: 11px; color: #fff; background: var(--teal); font-size: .75rem; font-weight: 800; }
+.winning-score-message { margin: 8px 0 0; color: #346a59; font-size: .75rem; }
+.winning-score-message:empty { display: none; }
+.results-panel { padding: 29px 23px 24px; }
+.results-eyebrow { color: #769587; font-size: .65rem; font-weight: 800; letter-spacing: .12em; }
+.results-panel h1 { margin: 6px 0 5px; color: var(--ink); font-size: 1.65rem; }
+.results-panel #results-goal { margin: 0 0 18px; color: #779085; font-size: .84rem; }
+.results-podium { display: grid; gap: 8px; margin-bottom: 20px; text-align: left; }
+.result-row { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 11px 13px; border: 1px solid #e5ece6; border-radius: 15px; background: #f8faf8; }
+.result-row.place-1 { border-color: #f0d7a1; background: #fff9eb; }
+.result-medal { flex: 0 0 35px; font-size: 1.7rem; line-height: 1; text-align: center; }
+.result-player { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.result-player strong { overflow-wrap: anywhere; font-size: .96rem; }
+.result-place { color: #82998b; font-size: .64rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.result-score { flex: 0 0 auto; color: #275c4f; font-size: 1.1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.result-score small { color: #81988b; font-size: .7rem; font-weight: 700; }
+.results-exit { margin-top: 9px; }
+.results-panel .waiting-rematch { margin: 0 0 10px; color: #6f8a7e; font-size: .8rem; }
