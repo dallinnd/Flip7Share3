@@ -6,7 +6,7 @@
     <title>Flip 7 Sync</title>
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-192.webp">
-    <meta name="theme-color" content="#008080">
+    <meta name="theme-color" content="#123f3a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
             <div class="section-spacer"></div>
             <button class="big-btn submit-btn" onclick="window.rematch()">REMATCH</button>
             <div style="height:10px;"></div>
-            <button class="big-btn bust-btn" style="color:var(--teal); border-color:var(--teal) !important;" onclick="window.leaveGame()">EXIT TO HOME</button>
+            <button class="big-btn secondary-btn" onclick="window.leaveGame()">EXIT TO HOME</button>
         </div>
     </div>
 
@@ -65,23 +65,26 @@
     </dialog>
 
     <div id="home-screen" class="screen">
-        <h1>Flip 7 Sync</h1>
-        <div class="input-group">
-            <label>PLAYER NAME</label>
-            <input type="text" id="userNameInput" placeholder="TYPE NAME HERE" class="name-input-field" autocomplete="off" autocapitalize="words">
+        <div class="brand-header">
+            <img class="brand-icon" src="icon-192.webp" alt="">
+            <div><div class="brand-eyebrow">THE SCOREKEEPER FOR GAME NIGHT</div><h1>Flip 7 <span>Sync</span></h1></div>
         </div>
-        <div class="home-spacer"></div> 
+        <p class="home-intro">More playing. Less math.</p>
+        <div class="input-group">
+            <label for="userNameInput">Your name</label>
+            <input type="text" id="userNameInput" placeholder="Enter your name" class="name-input-field" autocomplete="off" autocapitalize="words">
+        </div>
         <div class="host-card">
-            <label>NEW GAME SETUP</label>
+            <div class="host-card-heading"><div><span class="section-kicker">NEW GAME</span><h2>Gather your players</h2></div><span class="player-count-label">Players</span></div>
             <div class="counter-row">
-                <button class="counter-btn" onclick="window.adjustCount(-1)">−</button>
+                <button class="counter-btn" aria-label="Remove one player" onclick="window.adjustCount(-1)">−</button>
                 <div id="playerCountDisplay" class="count-display">4</div>
-                <button class="counter-btn" onclick="window.adjustCount(1)">+</button>
+                <button class="counter-btn" aria-label="Add one player" onclick="window.adjustCount(1)">+</button>
             </div>
-            <button class="big-btn host-btn" style="background: white; color: var(--teal);" onclick="window.hostGameFromUI()">HOST NEW GAME</button>
+            <button class="big-btn host-btn" onclick="window.hostGameFromUI()">HOST NEW GAME</button>
         </div>
         <div class="home-footer">
-            <button class="big-btn join-btn" style="background: var(--glass); color: white;" onclick="window.openJoinPopup()">JOIN EXISTING</button>
+            <button class="big-btn join-btn" onclick="window.openJoinPopup()">JOIN EXISTING</button>
             <div id="game-manager" style="display:none; width:100%; margin-top:20px;">
                 <label class="manager-label">YOUR ACTIVE GAMES</label>
                 <div id="game-list-container"></div>
@@ -93,7 +96,7 @@
     <div id="game-screen" class="screen" style="display:none;">
         <div class="top-nav">
             <button class="nav-btn-themed" onclick="window.showScreen('home-screen')">HOME</button>
-            <div id="roomCodeDisplay" class="nav-code" style="font-weight:900; opacity:0.8;">CODE: ------</div>
+            <div id="roomCodeDisplay" class="nav-code">CODE: ------</div>
             <button id="settingsBtn" class="settings-icon" aria-label="Game settings" title="Game settings" style="visibility:hidden" onclick="window.openSettings()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.86 3.22-.08-.02a1.7 1.7 0 0 0-1.8.65l-.05.07h-3.72l-.03-.08a1.7 1.7 0 0 0-1.56-1.06 1.7 1.7 0 0 0-1.56 1.06l-.03.08H5.4l-.05-.07a1.7 1.7 0 0 0-1.8-.65l-.08.02-1.86-3.22.06-.06A1.7 1.7 0 0 0 2 15a1.7 1.7 0 0 0-1.5-1.14l-.08-.01v-3.7l.08-.01A1.7 1.7 0 0 0 2 9a1.7 1.7 0 0 0-.34-1.88L1.6 7.06l1.86-3.22.08.02a1.7 1.7 0 0 0 1.8-.65l.05-.07h3.72l.03.08A1.7 1.7 0 0 0 10.7 4.3a1.7 1.7 0 0 0 1.56-1.08l.03-.08H16l.05.07a1.7 1.7 0 0 0 1.8.65l.08-.02 1.86 3.22-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.5 1.14l.08.01v3.7l-.08.01A1.7 1.7 0 0 0 19.4 15Z" transform="translate(1.3 0) scale(.9 1)"/></svg></button> 
         </div>
         <div class="main-scroll-area">
@@ -102,12 +105,14 @@
             <div id="calc-view">
                 <div id="flip7-banner" class="banner" style="display:none;">FLIP 7 BONUS! (+15)</div>
                 
+                <div class="section-heading"><div><span class="section-kicker">YOUR HAND</span><h2>Number cards</h2></div><span class="section-hint">Tap to select</span></div>
                 <div class="card-grid" id="cardGrid">
                     <button class="big-btn bust-btn bust-grid-layout" id="bust-toggle-btn" onclick="window.triggerBust()">BUST</button>
                 </div> 
 
                 <div id="revenge-help" class="round-notice" style="display:none">Update your cards if stolen, swapped, or discarded. Tap a negative modifier again to add second copy.</div>
                 <div id="zero-warning" class="round-notice" style="display:none">Zero scores 0 unless you Flip 7. Keep hitting on your turn unless an action forces you to stay.</div>
+                <div class="section-heading modifier-heading"><div><span class="section-kicker">ADJUST YOUR SCORE</span><h2>Modifiers</h2></div></div>
                 <div id="original-mods" class="mod-grid">
                     <button id="btn-m2" onclick="window.toggleMod('m2', 2)">×2</button>
                     <button id="btn-p2" onclick="window.toggleMod('p2', 2)">+2</button>
@@ -125,7 +130,7 @@
                     <button id="btn-n10" onclick="window.toggleRevengeMod(10)">−10</button>
                 </div>
 
-                <div style="height:12px;"></div>
+                <div class="submit-spacer"></div>
                 <button class="big-btn submit-btn" onclick="window.submitRound()">SUBMIT SCORE</button>
 
                 <div class="section-spacer"></div>
@@ -156,7 +161,7 @@
                 <p id="submission-status" class="submission-progress" aria-live="polite"></p>
                 <div id="leaderboard"></div>
                 <div class="section-spacer"></div> 
-                <button id="nextRoundBtn" class="big-btn next-btn" style="background: var(--gold); color: #443300; display:none;" onclick="window.readyForNextRound()">NEXT ROUND</button>
+                <button id="nextRoundBtn" class="big-btn next-btn" style="display:none;" onclick="window.readyForNextRound()">NEXT ROUND</button>
                 <button id="finishGameBtn" class="big-btn submit-btn" style="display:none;" onclick="window.showEndPrompt()">FINISH GAME</button>
             </div>
         </div>
@@ -165,7 +170,7 @@
     <div id="lobby-screen" class="screen" style="display:none;">
         <h2 id="roomDisplayLobby">Game: ------</h2>
         <div id="lobby-edition" class="edition-badge"></div>
-        <div id="lobby-status" class="lobby-count" style="font-size: 1.2rem; font-weight: 900; margin-bottom: 10px;">Joined: 0 / 0</div>
+        <div id="lobby-status" class="lobby-count">Joined: 0 / 0</div>
         <div id="lobby-controls" style="display:none"><label>PLAYERS NEEDED TO START</label><div class="counter-row lobby-counter"><button class="counter-btn" aria-label="Remove one player" onclick="window.adjustGameCount(-1)">−</button><div id="lobbyCount" class="count-display">4</div><button class="counter-btn" aria-label="Add one player" onclick="window.adjustGameCount(1)">+</button></div></div>
         <div id="player-list" class="player-list"></div>
         <p class="pulse">Waiting for players...</p>
